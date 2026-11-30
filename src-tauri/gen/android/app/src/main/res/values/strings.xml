@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Course Planner</string>
+    <string name="main_activity_title">Course Planner</string>
+    <string name="widget_title">Course Planner</string>
+    <string name="widget_next">Up next</string>
+    <string name="widget_empty">Open the app to load your schedule</string>
+    <string name="widget_stale">Open the app to refresh your schedule</string>
+    <string name="widget_no_more">Nothing else today</string>
+    <string name="widget_all_day">All day</string>
+    <string name="widget_due">Due</string>
+    <string name="widget_refresh">Refresh schedule</string>
+</resources>
