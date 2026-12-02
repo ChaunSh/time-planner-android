@@ -10,7 +10,7 @@ const DEADLINE_DURATION_MS = 30 * 60 * 1000;
 export function canvasDeadlineToCalendarEvent(deadline: CanvasDeadline): CalendarEvent | null {
   // Priority: user planning time > user real-deadline override > Canvas feed.
   const displayAt = deadline.plannedAt ?? deadline.dueOverrideAt ?? deadline.dueAt;
-  if (!displayAt || deadline.cancelled) return null;
+  if (!displayAt || deadline.cancelled || deadline.removed) return null;
 
   const allDay = deadline.allDay && !deadline.plannedAt;
   const start = new Date(allDay ? `${displayAt}T00:00:00` : displayAt);
@@ -30,6 +30,7 @@ export function canvasDeadlineToCalendarEvent(deadline: CanvasDeadline): Calenda
     completed: deadline.submissionStatus === "submitted",
     location: deadline.courseName ?? null,
     description: deadline.description ?? null,
+    url: deadline.url ?? null,
     source: "canvas",
     canvasDeadlineId: deadline.id,
   };

@@ -1,7 +1,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 
 use chrono::{DateTime, Utc};
 use reqwest::Url;
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::database::Database;
 use crate::models::{CanvasFeedStatus, CanvasFeedSyncResult};
@@ -12,6 +14,42 @@ pub const SETTING_REFRESH_MINUTES: &str = "canvas_feed_refresh_minutes";
 const DEFAULT_REFRESH_MINUTES: i64 = 30;
 const MAX_FEED_BYTES: usize = 12 * 1024 * 1024;
 static SYNCING: AtomicBool = AtomicBool::new(false);
+static HTTP_CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+
+struct SyncGuard;
+
+impl Drop for SyncGuard {
+    fn drop(&mut self) {
+        SYNCING.store(false, Ordering::Release);
+    }
+}
+
+fn http_client() -> Result<&'static reqwest::Client, String> {
+    HTTP_CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(25))
+                .user_agent("CoursePlanner/0.2 (Canvas calendar feed)")
+                // Feed URLs are credentials. Do not let redirects transmit them over
+                // HTTP or to a different origin, even transiently.
+                .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                    if attempt.previous().len() >= 5
+                        || !attempt
+                            .previous()
+                            .first()
+                            .is_some_and(|first| same_https_origin(first, attempt.url()))
+                    {
+                        attempt.stop()
+                    } else {
+                        attempt.follow()
+                    }
+                }))
+                .build()
+                .map_err(|_| "Cannot initialize the network client".to_string())
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
 
 fn parse_feed_url(raw: &str) -> Result<Url, String> {
     let trimmed = raw.trim();
@@ -75,24 +113,21 @@ pub fn status(db: &Database) -> Result<CanvasFeedStatus, String> {
     })
 }
 
-pub fn sync_due(status: &CanvasFeedStatus) -> bool {
-    if !status.configured || status.auto_refresh_minutes <= 0 {
+fn interval_elapsed(last_synced_at: Option<&str>, auto_refresh_minutes: i64) -> bool {
+    if auto_refresh_minutes <= 0 {
         return false;
     }
-    let Some(last) = status
-        .last_synced_at
-        .as_deref()
-        .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
+    let Some(last) = last_synced_at.and_then(|value| DateTime::parse_from_rfc3339(value).ok())
     else {
         return true;
     };
     let elapsed = Utc::now().signed_duration_since(last.with_timezone(&Utc));
-    elapsed.num_minutes() >= status.auto_refresh_minutes
+    elapsed.num_minutes() >= auto_refresh_minutes
 }
 
 pub fn save_url(db: &Database, raw: &str) -> Result<CanvasFeedStatus, String> {
     if !secure_store::available() {
-        return Err("Canvas feed URL storage is available on Windows only".to_string());
+        return Err("Canvas feed URL secure storage is unavailable on this platform".to_string());
     }
     let url = parse_feed_url(raw)?;
     secure_store::set_canvas_feed_url(url.as_str())?;
@@ -116,36 +151,16 @@ pub fn set_refresh_minutes(db: &Database, minutes: i64) -> Result<CanvasFeedStat
 }
 
 async fn fetch_ics(url: &Url) -> Result<String, String> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(25))
-        .user_agent("CoursePlanner/0.1 (Canvas calendar feed)")
-        // Feed URLs are credentials. Do not let redirects transmit them over
-        // HTTP or to a different origin, even transiently.
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 5
-                || !attempt.previous().first().is_some_and(|first| same_https_origin(first, attempt.url()))
-            {
-                attempt.stop()
-            } else {
-                attempt.follow()
-            }
-        }))
-        .build()
-        .map_err(|_| "Cannot initialize the network client".to_string())?;
-
-    let mut response = client
-        .get(url.clone())
-        .send()
-        .await
-        .map_err(|error| {
-            if error.is_timeout() {
-                "Canvas feed request timed out".to_string()
-            } else if error.is_connect() {
-                "Cannot connect to the Canvas feed host".to_string()
-            } else {
-                "Canvas feed request failed".to_string()
-            }
-        })?;
+    let client = http_client()?;
+    let mut response = client.get(url.clone()).send().await.map_err(|error| {
+        if error.is_timeout() {
+            "Canvas feed request timed out".to_string()
+        } else if error.is_connect() {
+            "Cannot connect to the Canvas feed host".to_string()
+        } else {
+            "Canvas feed request failed".to_string()
+        }
+    })?;
 
     if !response.status().is_success() {
         return Err(format!(
@@ -162,8 +177,11 @@ async fn fetch_ics(url: &Url) -> Result<String, String> {
     }
 
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await
-        .map_err(|_| "Cannot read the Canvas feed response".to_string())? {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| "Cannot read the Canvas feed response".to_string())?
+    {
         if chunk.len() > MAX_FEED_BYTES.saturating_sub(bytes.len()) {
             return Err("Canvas feed is too large".to_string());
         }
@@ -181,67 +199,72 @@ async fn fetch_ics(url: &Url) -> Result<String, String> {
     Ok(text)
 }
 
-pub async fn sync(db: &Database) -> Result<CanvasFeedSyncResult, String> {
+pub async fn sync(app: &AppHandle) -> Result<CanvasFeedSyncResult, String> {
     if SYNCING
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
         .is_err()
     {
         return Err("Canvas feed sync is already running".to_string());
     }
+    let _guard = SyncGuard;
 
-    let result = sync_inner(db).await;
-    SYNCING.store(false, Ordering::Release);
-    result
+    let raw = tauri::async_runtime::spawn_blocking(secure_store::get_canvas_feed_url)
+        .await
+        .map_err(|error| format!("Canvas feed credential task failed: {error}"))??
+        .ok_or_else(|| "Canvas feed URL is not configured".to_string())?;
+    let url = parse_feed_url(&raw)?;
+    let text = fetch_ics(&url).await?;
+
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app_handle.state::<Database>();
+        let summary = db.import_canvas_ics(&text)?;
+        let synced_at = Utc::now().to_rfc3339();
+        db.set_setting(SETTING_LAST_SYNC, &synced_at)?;
+        Ok(CanvasFeedSyncResult { summary, synced_at })
+    })
+    .await
+    .map_err(|error| format!("Canvas feed import task failed: {error}"))?
 }
 
 /// Windows-only background refresh. Android never receives the feed URL and
 /// therefore never starts this task.
-pub fn spawn_auto_refresh(app: tauri::AppHandle) {
-    #[cfg(target_os = "windows")]
-    {
-        use tauri::{Emitter, Manager};
-
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
-            loop {
-                let wait_seconds = {
+pub fn spawn_auto_refresh(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+        loop {
+            let due = tauri::async_runtime::spawn_blocking({
+                let app = app.clone();
+                move || {
                     let db = app.state::<Database>();
-                    match status(&db) {
-                        Ok(state) if state.configured && sync_due(&state) => match sync(&db).await {
-                            Ok(result) => {
-                                let _ = app.emit("canvas-feed-synced", &result);
-                                60
-                            }
-                            Err(message) => {
-                                let _ = app.emit("canvas-feed-sync-failed", message);
-                                300
-                            }
-                        },
-                        _ => 60,
+                    let minutes = refresh_minutes(&db);
+                    let last = db.get_setting(SETTING_LAST_SYNC).ok().flatten();
+                    if !interval_elapsed(last.as_deref(), minutes) {
+                        return false;
                     }
-                };
-                tokio::time::sleep(std::time::Duration::from_secs(wait_seconds)).await;
-            }
-        });
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = app;
-    }
-}
+                    secure_store::get_canvas_feed_url().ok().flatten().is_some()
+                }
+            })
+            .await
+            .unwrap_or(false);
 
-async fn sync_inner(db: &Database) -> Result<CanvasFeedSyncResult, String> {
-    let raw = secure_store::get_canvas_feed_url()?
-        .ok_or_else(|| "Canvas feed URL is not configured".to_string())?;
-    let url = parse_feed_url(&raw)?;
-    let text = fetch_ics(&url).await?;
-    let summary = db.import_canvas_ics(&text)?;
-    let synced_at = Utc::now().to_rfc3339();
-    db.set_setting(SETTING_LAST_SYNC, &synced_at)?;
-    Ok(CanvasFeedSyncResult {
-        summary,
-        synced_at,
-    })
+            let wait_seconds = if due {
+                match sync(&app).await {
+                    Ok(result) => {
+                        let _ = app.emit("canvas-feed-synced", &result);
+                        60
+                    }
+                    Err(message) => {
+                        let _ = app.emit("canvas-feed-sync-failed", message);
+                        300
+                    }
+                }
+            } else {
+                60
+            };
+            tokio::time::sleep(std::time::Duration::from_secs(wait_seconds)).await;
+        }
+    });
 }
 
 #[cfg(test)]
@@ -268,7 +291,10 @@ mod tests {
     #[test]
     fn redirects_must_stay_on_the_same_https_origin() {
         let original = Url::parse("https://canvas.example.edu/feed?token=secret").unwrap();
-        for target in ["https://canvas.example.edu:443/new", "https://canvas.example.edu/new"] {
+        for target in [
+            "https://canvas.example.edu:443/new",
+            "https://canvas.example.edu/new",
+        ] {
             assert!(same_https_origin(&original, &Url::parse(target).unwrap()));
         }
         for target in [

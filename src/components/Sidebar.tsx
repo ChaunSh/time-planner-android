@@ -1,28 +1,37 @@
 import { Icon, type IconName } from "./Icon";
+import { QuickActions } from "./QuickActions";
 import { useAppInfo } from "../hooks/useAppInfo";
 import { usePreferences } from "../i18n";
-import type { PageId, Semester } from "../types";
+import type { PageId } from "../types";
 
 interface SidebarProps {
   page: PageId;
   onNavigate: (page: PageId) => void;
-  semester: Semester | null;
-  onNewSemester: () => void;
 }
 
-const navItems: Array<{ id: PageId; icon: IconName; labelKey: "nav.calendar" | "nav.courses" | "nav.semesters" | "nav.canvas" | "nav.ai" | "nav.settings" }> = [
+const navItems: Array<{
+  id: PageId;
+  icon: IconName;
+  labelKey:
+    | "nav.calendar"
+    | "nav.courses"
+    | "nav.activities"
+    | "nav.canvas"
+    | "nav.ai"
+    | "nav.settings";
+}> = [
   { id: "calendar", icon: "calendar", labelKey: "nav.calendar" },
   { id: "courses", icon: "book", labelKey: "nav.courses" },
-  { id: "semesters", icon: "graduation", labelKey: "nav.semesters" },
-  { id: "canvas", icon: "clock", labelKey: "nav.canvas" },
+  { id: "activities", icon: "flag", labelKey: "nav.activities" },
+  { id: "canvas", icon: "list-check", labelKey: "nav.canvas" },
   { id: "ai", icon: "sparkles", labelKey: "nav.ai" },
   { id: "settings", icon: "settings", labelKey: "nav.settings" },
 ];
 
-export function Sidebar({ page, onNavigate, semester, onNewSemester }: SidebarProps) {
+export function Sidebar({ page, onNavigate }: SidebarProps) {
   const { t } = usePreferences();
   const { info } = useAppInfo();
-  const visibleNav = navItems.filter((item) => item.id !== "ai" || info?.platform === "windows" || info?.platform === "android");
+  const visibleNav = navItems.filter((item) => item.id !== "ai" || info?.platform === "windows");
 
   return (
     <aside className="sidebar" aria-label={t("app.name")}>
@@ -59,26 +68,7 @@ export function Sidebar({ page, onNavigate, semester, onNewSemester }: SidebarPr
 
       <div className="sidebar__spacer" />
 
-      <button
-        className="semester-pill"
-        type="button"
-        onClick={onNewSemester}
-        title={semester ? semester.name : t("sidebar.noSemester")}
-      >
-        <span className="semester-pill__icon">
-          <Icon name="sparkles" size={17} />
-        </span>
-        <span className="semester-pill__copy">
-          <small>{t("sidebar.semester")}</small>
-          <strong>{semester ? semester.name : t("sidebar.noSemester")}</strong>
-        </span>
-        <Icon name="plus" size={16} />
-      </button>
-
-      <div className="sidebar__foot">
-        <span className="status-dot" />
-        {t("sidebar.local")}
-      </div>
+      <QuickActions />
     </aside>
   );
 }
@@ -86,11 +76,12 @@ export function Sidebar({ page, onNavigate, semester, onNewSemester }: SidebarPr
 export function MobileNav({ page, onNavigate }: { page: PageId; onNavigate: (page: PageId) => void }) {
   const { t } = usePreferences();
   const { info } = useAppInfo();
-  // M3E navigation bars carry three to five top-level destinations. Semesters
-  // stay reachable from the calendar's semester card on compact windows.
+  // M3E navigation bars carry three to five top-level destinations.
+  // Android has no email/AI parsing tab, so all five core workspaces
+  // (Calendar, Courses, Activities, To Do, Settings) fit cleanly in the bar.
+  const isWindows = info?.platform === "windows";
   const visibleNav = navItems
-    .filter((item) => item.id !== "ai" || info?.platform === "windows" || info?.platform === "android")
-    .filter((item) => item.id !== "semesters")
+    .filter((item) => item.id !== "ai" || isWindows)
     .slice(0, 5);
   return (
     <nav className="mobile-nav" aria-label={t("app.name")}>

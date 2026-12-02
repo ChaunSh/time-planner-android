@@ -1,6 +1,62 @@
 export type Language = "zh" | "en";
 export type ThemeMode = "light" | "dark" | "system";
-export type PageId = "calendar" | "courses" | "semesters" | "canvas" | "ai" | "settings";
+export type AccentColor =
+  | "dynamic"
+  | "indigo"
+  | "ocean"
+  | "teal"
+  | "emerald"
+  | "amber"
+  | "coral"
+  | "rose"
+  | "plum";
+export type PageId = "calendar" | "courses" | "activities" | "canvas" | "ai" | "settings";
+export type RepeatPattern = "none" | "weekly" | "odd" | "even";
+
+export interface DynamicColorScheme {
+  primary: string;
+  onPrimary: string;
+  primaryContainer: string;
+  onPrimaryContainer: string;
+  secondary: string;
+  onSecondary: string;
+  secondaryContainer: string;
+  onSecondaryContainer: string;
+  tertiary: string;
+  onTertiary: string;
+  tertiaryContainer: string;
+  onTertiaryContainer: string;
+  surface: string;
+  surfaceDim: string;
+  surfaceBright: string;
+  surfaceContainerLowest: string;
+  surfaceContainerLow: string;
+  surfaceContainer: string;
+  surfaceContainerHigh: string;
+  surfaceContainerHighest: string;
+  onSurface: string;
+  onSurfaceVariant: string;
+  outline: string;
+  outlineVariant: string;
+  inverseSurface: string;
+  inverseOnSurface: string;
+}
+
+export interface DynamicPalette {
+  available: boolean;
+  source: "material_you" | "wallpaper";
+  light: DynamicColorScheme;
+  dark: DynamicColorScheme;
+}
+
+export interface AndroidWidgetConfig extends WidgetTodoConfig {
+  compact: boolean;
+}
+
+export interface AndroidWidgetStatus {
+  count: number;
+  canPin: boolean;
+}
 
 export interface Semester {
   id: string;
@@ -25,11 +81,15 @@ export interface CalendarEvent {
   completed: boolean;
   location?: string | null;
   description?: string | null;
+  url?: string | null;
   source?: CalendarEventSource;
   canvasDeadlineId?: string | null;
   courseId?: string | null;
   courseSessionId?: string | null;
   scheduleExceptionId?: string | null;
+  repeatPattern?: RepeatPattern | null;
+  repeatUntil?: string | null;
+  parentEventId?: string | null;
 }
 
 export interface CreateEventInput {
@@ -41,6 +101,9 @@ export interface CreateEventInput {
   endAt: string;
   allDay: boolean;
   eventType: string;
+  repeatPattern?: RepeatPattern | null;
+  repeatUntil?: string | null;
+  courseId?: string | null;
 }
 
 export interface UpdateEventInput extends CreateEventInput {
@@ -86,6 +149,7 @@ export interface SemesterDate {
   title: string;
   notes?: string | null;
   teachingWeek?: number | null;
+  weekday?: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -235,6 +299,8 @@ export interface AiConfig {
   timeoutSeconds: number;
   maxRetries: number;
   autoClassifyEmail: boolean;
+  filePurpose: string;
+  multimodalModel: boolean;
 }
 
 export interface SetAiConfigInput {
@@ -246,6 +312,8 @@ export interface SetAiConfigInput {
   timeoutSeconds?: number;
   maxRetries?: number;
   autoClassifyEmail?: boolean;
+  filePurpose?: string;
+  multimodalModel?: boolean;
 }
 
 export interface ActivitySuggestion {
@@ -274,6 +342,7 @@ export interface AiAnalysisResult {
   runId: string;
   suggestions: ActivitySuggestion[];
   classification: AiClassification;
+  cached?: boolean;
 }
 
 export interface AiClassification {
@@ -456,6 +525,43 @@ export interface ImportSummary {
   warnings: string[];
 }
 
+export type WidgetTodoMode = "auto" | "manual" | "hybrid";
+export type WidgetLayer = "desktop" | "normal" | "top";
+export type WidgetCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
+
+export interface WidgetOptions {
+  alwaysOnTop: boolean;
+  layer: WidgetLayer;
+  locked: boolean;
+  compact: boolean;
+  autoHideFullscreen: boolean;
+}
+
+export interface WidgetMonitorInfo {
+  index: number;
+  name: string;
+  width: number;
+  height: number;
+  scaleFactor: number;
+  isPrimary: boolean;
+  isCurrent: boolean;
+}
+
+export interface WidgetTodoConfig {
+  mode: WidgetTodoMode;
+  autoDays: number;
+  pinnedIds: string[];
+  syncContent: boolean;
+}
+
+export interface CreateTodoInput {
+  title: string;
+  courseName?: string | null;
+  dueAt?: string | null;
+  plannedAt?: string | null;
+  description?: string | null;
+}
+
 export interface CanvasDeadline {
   id: string;
   canvasUid: string;
@@ -470,6 +576,10 @@ export interface CanvasDeadline {
   dueOverrideAt?: string | null;
   plannedAt?: string | null;
   lastSyncedAt: string;
+  removed?: boolean;
+  autoCompleted?: boolean;
+  isManual?: boolean;
+  url?: string | null;
 }
 
 export interface CanvasIcsEvent {
@@ -478,6 +588,7 @@ export interface CanvasIcsEvent {
   courseName?: string | null;
   dueAt?: string | null;
   description?: string | null;
+  url?: string | null;
   allDay: boolean;
   timezone?: string | null;
   cancelled: boolean;
@@ -512,5 +623,28 @@ export interface CanvasFeedStatus {
 export interface CanvasFeedSyncResult {
   summary: CanvasImportSummary;
   syncedAt: string;
+}
+
+export interface ReminderSettings {
+  enabled: boolean;
+  leadMinutes: number[];
+  keepAliveService: boolean;
+}
+
+export interface ReminderEvent {
+  id: string;
+  title: string;
+  startMillis: number;
+  location: string;
+  eventType: string;
+}
+
+export interface LanPairingQrPayload {
+  v: 1;
+  a: string[];
+  p: number;
+  c: string;
+  f: string;
+  n?: string;
 }
 

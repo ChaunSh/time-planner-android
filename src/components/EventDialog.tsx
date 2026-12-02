@@ -1,8 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
+import { M3DateTimePicker } from "./M3DateTimePicker";
+import { M3Select } from "./M3Select";
+import { M3Switch } from "./M3Switch";
+import { useDialogLock } from "../hooks/useDialogLock";
 import { usePreferences } from "../i18n";
 import { api, errorMessage } from "../services/tauri";
-import type { CalendarEvent } from "../types";
+import type { CalendarEvent, RepeatPattern } from "../types";
 
 interface EventDialogProps {
   open: boolean;
@@ -51,6 +56,7 @@ export function EventDialog({
   onSaved,
 }: EventDialogProps) {
   const { t } = usePreferences();
+  useDialogLock(open);
   const initialStart = initialDate ?? new Date();
   const [title, setTitle] = useState("");
   const [eventType, setEventType] = useState("personal");
@@ -63,6 +69,8 @@ export function EventDialog({
   });
   const [location, setLocation] = useState("");
   const [description, setDescription] = useState("");
+  const [repeatPattern, setRepeatPattern] = useState<RepeatPattern>("none");
+  const [repeatUntil, setRepeatUntil] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,6 +85,8 @@ export function EventDialog({
       setEnd(toDateTimeInput(new Date(event.endAt)));
       setLocation(event.location ?? "");
       setDescription(event.description ?? "");
+      setRepeatPattern((event.repeatPattern as RepeatPattern | null) ?? "none");
+      setRepeatUntil(event.repeatUntil ?? "");
       return;
     }
     const base = initialDate ?? new Date();
@@ -89,6 +99,8 @@ export function EventDialog({
     setEnd(toDateTimeInput(endValue));
     setLocation("");
     setDescription("");
+    setRepeatPattern("none");
+    setRepeatUntil("");
   }, [open, initialDate, event]);
 
   useEffect(() => {
@@ -116,6 +128,9 @@ export function EventDialog({
         endAt: toRfc3339(allDay ? end.slice(0, 10) : end, allDay),
         allDay,
         eventType,
+        repeatPattern: repeatPattern === "none" ? null : repeatPattern,
+        repeatUntil: repeatPattern === "none" ? null : repeatUntil.trim() || null,
+        courseId: event?.courseId ?? null,
       };
       const saved = event
         ? await api.updateEvent({ ...payload, id: event.id })
@@ -129,7 +144,7 @@ export function EventDialog({
     }
   };
 
-  return (
+  return createPortal(
     <div
       className="dialog-backdrop"
       role="presentation"
@@ -138,7 +153,7 @@ export function EventDialog({
       }}
     >
       <section
-        className="dialog"
+        className="dialog dialog--calendar"
         role="dialog"
         aria-modal="true"
         aria-labelledby="event-dialog-title"
@@ -177,47 +192,84 @@ export function EventDialog({
           <div className="field-row">
             <label className="field">
               <span>{t("calendar.eventType")}</span>
-              <select value={eventType} onChange={(inputEvent) => setEventType(inputEvent.target.value)}>
-                <option value="personal">{t("calendar.typePersonal")}</option>
-                <option value="course">{t("calendar.typeCourse")}</option>
-                <option value="deadline">{t("calendar.typeDeadline")}</option>
-                <option value="exam">{t("calendar.typeExam")}</option>
-              </select>
-            </label>
-            <label className="field field--checkbox">
-              <span>{t("calendar.allDay")}</span>
-              <input
-                type="checkbox"
-                checked={allDay}
-                onChange={(inputEvent) => setAllDay(inputEvent.target.checked)}
+              <M3Select
+                value={eventType}
+                onChange={setEventType}
+                aria-label={t("calendar.eventType")}
+                options={[
+                  { value: "personal", label: t("calendar.typePersonal") },
+                  { value: "activity", label: t("calendar.typeActivity") },
+                  { value: "course", label: t("calendar.typeCourse") },
+                  { value: "deadline", label: t("calendar.typeDeadline") },
+                  { value: "exam", label: t("calendar.typeExam") },
+                ]}
               />
             </label>
+            <div
+              className="field field--checkbox switch-inline-row"
+              onClick={() => setAllDay((prev) => !prev)}
+            >
+              <span>{t("calendar.allDay")}</span>
+              <M3Switch
+                checked={allDay}
+                label={t("calendar.allDay")}
+                onChange={setAllDay}
+              />
+            </div>
           </div>
 
           <div className="field-row">
             <label className="field">
               <span>{t("calendar.start")}</span>
-              <input
-                type={allDay ? "date" : "datetime-local"}
+              <M3DateTimePicker
+                mode={allDay ? "date" : "datetime-local"}
                 value={allDay ? start.slice(0, 10) : start}
-                onChange={(inputEvent) =>
-                  setStart(allDay ? `${inputEvent.target.value}T00:00` : inputEvent.target.value)
-                }
+                onChange={(next) => setStart(allDay ? `${next}T00:00` : next)}
                 required
+                aria-label={t("calendar.start")}
               />
             </label>
             <label className="field">
               <span>{t("calendar.end")}</span>
-              <input
-                type={allDay ? "date" : "datetime-local"}
+              <M3DateTimePicker
+                mode={allDay ? "date" : "datetime-local"}
                 value={allDay ? end.slice(0, 10) : end}
-                onChange={(inputEvent) =>
-                  setEnd(allDay ? `${inputEvent.target.value}T23:59` : inputEvent.target.value)
-                }
+                onChange={(next) => setEnd(allDay ? `${next}T23:59` : next)}
                 required
+                aria-label={t("calendar.end")}
               />
             </label>
           </div>
+
+          {(eventType === "activity" || repeatPattern !== "none") && (
+            <div className="field-row">
+              <label className="field">
+                <span>{t("activities.repeat")}</span>
+                <M3Select
+                  value={repeatPattern}
+                  onChange={(next) => setRepeatPattern(next as RepeatPattern)}
+                  aria-label={t("activities.repeat")}
+                  options={[
+                    { value: "none", label: t("activities.repeatNone") },
+                    { value: "weekly", label: t("activities.repeatWeekly") },
+                    { value: "odd", label: t("activities.repeatOdd") },
+                    { value: "even", label: t("activities.repeatEven") },
+                  ]}
+                />
+              </label>
+              {repeatPattern !== "none" && (
+                <label className="field">
+                  <span>{t("activities.repeatUntil")}</span>
+                  <M3DateTimePicker
+                    mode="date"
+                    value={repeatUntil}
+                    onChange={setRepeatUntil}
+                    aria-label={t("activities.repeatUntil")}
+                  />
+                </label>
+              )}
+            </div>
+          )}
 
           <label className="field">
             <span>{t("calendar.location")}</span>
@@ -259,6 +311,7 @@ export function EventDialog({
           </footer>
         </form>
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }

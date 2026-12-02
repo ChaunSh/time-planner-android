@@ -1,24 +1,28 @@
 use serde::Deserialize;
 use serde_json::Value;
-use tauri::Manager;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::database::Database;
 use crate::models::{
     AppInfo, CalendarEvent, CanvasDeadline, CanvasImportSummary, Course, CreateCourseInput,
     CreateEventInput, CreateScheduleExceptionInput, CreateSemesterDateInput, CreateSemesterInput,
-    DashboardState, DeviceIdentity, ImportSummary, LanDiscovery, LanPeer, LanServerInfo,
-    LanSyncResult, PairLanInput, ScheduleException, Semester, SemesterDate, SyncBundle,
-    SyncMergeSummary, UpdateCourseInput, UpdateEventInput, UpdateSemesterInput,
+    DashboardState, DeviceIdentity, ImportSummary, LanPeer, ScheduleException, Semester,
+    SemesterDate, SyncBundle, SyncMergeSummary, UpdateCourseInput, UpdateEventInput,
+    UpdateSemesterInput,
 };
+#[cfg(target_os = "android")]
+use crate::models::{LanDiscovery, LanSyncResult, PairLanInput};
+#[cfg(any(target_os = "windows", target_os = "android"))]
+use crate::models::{CanvasFeedStatus, CanvasFeedSyncResult};
 #[cfg(target_os = "windows")]
 use crate::models::{
     ActivitySuggestion, AiAnalysisResult, AiCleanupSummary, AiConfig, AiRun, AnalyzeTextInput,
-    CanvasFeedStatus, CanvasFeedSyncResult, SetAiConfigInput,
+    LanServerInfo, SetAiConfigInput,
 };
 use crate::services::canvas::{parse_canvas_ics, CanvasParseResult};
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "android"))]
 use crate::services::canvas_feed;
+#[cfg(target_os = "windows")]
 use crate::services::lan::LanRuntime;
 #[cfg(target_os = "windows")]
 use crate::services::mail::MailRuntime;
@@ -55,40 +59,58 @@ pub fn list_semesters(db: State<'_, Database>) -> Result<Vec<Semester>, String> 
 
 #[tauri::command]
 pub fn create_semester(
+    app: AppHandle,
     db: State<'_, Database>,
     input: CreateSemesterInput,
 ) -> Result<Semester, String> {
-    db.create_semester(input)
+    let created = db.create_semester(input)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(created)
 }
 
 #[tauri::command]
 pub fn update_semester(
+    app: AppHandle,
     db: State<'_, Database>,
     input: UpdateSemesterInput,
 ) -> Result<Semester, String> {
-    db.update_semester(input)
+    let updated = db.update_semester(input)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(updated)
 }
 
 #[tauri::command]
 pub fn set_active_semester(
+    app: AppHandle,
     db: State<'_, Database>,
     semester_id: Option<String>,
 ) -> Result<(), String> {
-    db.set_active_semester(semester_id)
+    db.set_active_semester(semester_id)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(())
 }
 
 #[tauri::command]
 pub fn set_semester_archived(
+    app: AppHandle,
     db: State<'_, Database>,
     semester_id: String,
     archived: bool,
 ) -> Result<(), String> {
-    db.set_semester_archived(&semester_id, archived)
+    db.set_semester_archived(&semester_id, archived)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(())
 }
 
 #[tauri::command]
-pub fn delete_semester(db: State<'_, Database>, semester_id: String) -> Result<(), String> {
-    db.delete_semester(&semester_id)
+pub fn delete_semester(
+    app: AppHandle,
+    db: State<'_, Database>,
+    semester_id: String,
+) -> Result<(), String> {
+    db.delete_semester(&semester_id)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(())
 }
 
 /// Parse copied SIS text without writing anything to the database. The
@@ -108,23 +130,35 @@ pub fn list_courses(
 
 #[tauri::command]
 pub fn create_course(
+    app: AppHandle,
     db: State<'_, Database>,
     input: CreateCourseInput,
 ) -> Result<Course, String> {
-    db.create_course(input)
+    let created = db.create_course(input)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(created)
 }
 
 #[tauri::command]
 pub fn update_course(
+    app: AppHandle,
     db: State<'_, Database>,
     input: UpdateCourseInput,
 ) -> Result<Course, String> {
-    db.update_course(input)
+    let updated = db.update_course(input)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(updated)
 }
 
 #[tauri::command]
-pub fn delete_course(db: State<'_, Database>, course_id: String) -> Result<(), String> {
-    db.delete_course(&course_id)
+pub fn delete_course(
+    app: AppHandle,
+    db: State<'_, Database>,
+    course_id: String,
+) -> Result<(), String> {
+    db.delete_course(&course_id)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(())
 }
 
 #[tauri::command]
@@ -137,18 +171,24 @@ pub fn list_schedule_exceptions(
 
 #[tauri::command]
 pub fn create_schedule_exception(
+    app: AppHandle,
     db: State<'_, Database>,
     input: CreateScheduleExceptionInput,
 ) -> Result<ScheduleException, String> {
-    db.create_schedule_exception(input)
+    let created = db.create_schedule_exception(input)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(created)
 }
 
 #[tauri::command]
 pub fn delete_schedule_exception(
+    app: AppHandle,
     db: State<'_, Database>,
     exception_id: String,
 ) -> Result<(), String> {
-    db.delete_schedule_exception(&exception_id)
+    db.delete_schedule_exception(&exception_id)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(())
 }
 
 #[tauri::command]
@@ -161,18 +201,24 @@ pub fn list_semester_dates(
 
 #[tauri::command]
 pub fn create_semester_date(
+    app: AppHandle,
     db: State<'_, Database>,
     input: CreateSemesterDateInput,
 ) -> Result<SemesterDate, String> {
-    db.create_semester_date(input)
+    let created = db.create_semester_date(input)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(created)
 }
 
 #[tauri::command]
 pub fn delete_semester_date(
+    app: AppHandle,
     db: State<'_, Database>,
     date_id: String,
 ) -> Result<(), String> {
-    db.delete_semester_date(&date_id)
+    db.delete_semester_date(&date_id)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(())
 }
 
 #[tauri::command]
@@ -315,22 +361,56 @@ pub fn remove_lan_peer(
 
 #[cfg(target_os = "windows")]
 #[tauri::command]
-pub fn open_external_url(url: String) -> Result<(), String> {
-    let parsed = reqwest::Url::parse(url.trim()).map_err(|_| "Invalid sign-in URL")?;
+pub fn open_external_url(db: State<'_, Database>, url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    let parsed = reqwest::Url::parse(trimmed).map_err(|_| "Invalid external URL")?;
     if parsed.scheme() != "https" {
-        return Err("Sign-in URL must use HTTPS".to_string());
+        return Err("External URL must use HTTPS".to_string());
     }
-    let host = parsed.host_str().ok_or("Sign-in URL has no host")?;
-    if !["login.microsoft.com", "login.microsoftonline.com", "microsoft.com", "login.live.com"]
-        .contains(&host)
-    {
-        return Err("Sign-in URL host is not allowed".to_string());
+    let host = parsed.host_str().ok_or("External URL has no host")?;
+    let allowlisted_host = [
+        "login.microsoft.com",
+        "login.microsoftonline.com",
+        "microsoft.com",
+        "login.live.com",
+        "outlook.office.com",
+        "outlook.office365.com",
+        "outlook.live.com",
+        "outlook.cloud.microsoft",
+    ]
+    .contains(&host);
+    let stored_canvas_url = if allowlisted_host {
+        false
+    } else {
+        db.has_canvas_deadline_url(trimmed)? || db.has_canvas_deadline_url(parsed.as_str())?
+    };
+    if !allowlisted_host && !stored_canvas_url {
+        return Err("External URL host is not allowed".to_string());
     }
     std::process::Command::new("rundll32.exe")
         .args(["url.dll,FileProtocolHandler", parsed.as_str()])
         .spawn()
         .map_err(|_| "Cannot open the system browser".to_string())?;
     Ok(())
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub fn open_external_url(db: State<'_, Database>, url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    let parsed = reqwest::Url::parse(trimmed).map_err(|_| "Invalid external URL")?;
+    if parsed.scheme() != "https" {
+        return Err("External URL must use HTTPS".to_string());
+    }
+    if parsed.host_str().is_none() {
+        return Err("External URL has no host".to_string());
+    }
+    let stored_canvas_url =
+        db.has_canvas_deadline_url(trimmed)? || db.has_canvas_deadline_url(parsed.as_str())?;
+    if !stored_canvas_url {
+        return Err("External URL host is not allowed".to_string());
+    }
+    crate::services::android_widget::open_external_url(parsed.as_str())
 }
 
 #[cfg(target_os = "windows")]
@@ -369,9 +449,25 @@ pub fn set_mail_autostart(app: AppHandle, enabled: bool) -> Result<bool, String>
 
 #[cfg(target_os = "windows")]
 #[tauri::command]
-pub fn mail_service_status(app: AppHandle) -> Value {
-    let runtime = app.state::<MailRuntime>();
-    crate::services::mail::status(&runtime)
+pub fn app_autostart_status() -> Result<bool, String> {
+    crate::services::mail::app_autostart_status()
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub fn set_app_autostart(enabled: bool) -> Result<bool, String> {
+    crate::services::mail::set_app_autostart(enabled)
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub async fn mail_service_status(app: AppHandle) -> Value {
+    tauri::async_runtime::spawn_blocking(move || {
+        let runtime = app.state::<MailRuntime>();
+        crate::services::mail::status(&runtime)
+    })
+    .await
+    .unwrap_or_else(|_| serde_json::json!({ "running": false }))
 }
 
 #[cfg(target_os = "windows")]
@@ -436,6 +532,9 @@ pub async fn analyze_cached_email(
     db: State<'_, Database>,
     uid: String,
 ) -> Result<AiAnalysisResult, String> {
+    if let Some(cached) = crate::services::ai::get_cached_email_analysis(&db, &uid)? {
+        return Ok(cached);
+    }
     let email = tauri::async_runtime::spawn_blocking({
         let app = app.clone();
         let uid = uid.clone();
@@ -443,18 +542,25 @@ pub async fn analyze_cached_email(
             let runtime = app.state::<MailRuntime>();
             crate::services::mail::call(
                 &runtime,
-                "read_cached_email",
+                "render_email_pdf",
                 serde_json::json!({ "uid": uid }),
             )
         }
     })
     .await
     .map_err(|error| format!("Mail service task failed: {error}"))??;
-    let text = email
-        .get("text")
+    let pdf = email
+        .get("pdfBase64")
         .and_then(Value::as_str)
-        .ok_or_else(|| "Cached email has no body text".to_string())?;
-    crate::services::ai::analyze_email_text(&db, text, &uid).await
+        .ok_or_else(|| "Mail service did not return an email PDF".to_string())?;
+    crate::services::ai::analyze_email_pdf(&db, pdf, &uid).await
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub fn list_analyzed_email_uids(db: State<'_, Database>) -> Result<Vec<String>, String> {
+    crate::services::ai::ensure_windows()?;
+    db.list_analyzed_email_uids()
 }
 
 #[cfg(target_os = "windows")]
@@ -475,9 +581,11 @@ pub fn set_ai_config(
 #[cfg(target_os = "windows")]
 #[tauri::command]
 pub async fn analyze_academic_pdf(
-    db: State<'_, Database>, pages: Vec<String>,
-) -> Result<Vec<crate::services::ai_types::PdfAcademicDate>, String> {
-    crate::services::ai::analyze_academic_pdf(&db, pages).await
+    db: State<'_, Database>,
+    file_name: String,
+    file_base64: String,
+) -> Result<crate::services::ai_types::AcademicPdfAnalysis, String> {
+    crate::services::ai::analyze_academic_pdf(&db, file_name, file_base64).await
 }
 
 #[cfg(target_os = "windows")]
@@ -536,17 +644,26 @@ pub fn list_activity_suggestions(
 #[cfg(target_os = "windows")]
 #[tauri::command]
 pub fn accept_activity_suggestion(
+    app: AppHandle,
     db: State<'_, Database>,
     suggestion_id: String,
 ) -> Result<ActivitySuggestion, String> {
-    crate::services::ai::accept_suggestion(&db, &suggestion_id)
+    let result = crate::services::ai::accept_suggestion(&db, &suggestion_id)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(result)
 }
 
 #[cfg(target_os = "windows")]
 #[tauri::command]
-pub fn accept_activity_suggestion_edit(db: State<'_, Database>, suggestion_id: String, input: CreateEventInput) -> Result<ActivitySuggestion, String> {
+pub fn accept_activity_suggestion_edit(
+    app: AppHandle,
+    db: State<'_, Database>,
+    suggestion_id: String,
+    input: CreateEventInput,
+) -> Result<ActivitySuggestion, String> {
     crate::services::ai::ensure_windows()?;
     db.accept_ai_suggestion(&suggestion_id, input)?;
+    let _ = app.emit("workspace-data-updated", ());
     db.get_activity_suggestion(&suggestion_id)
 }
 
@@ -625,6 +742,39 @@ pub fn set_desktop_widget_options(app: AppHandle, options: crate::services::widg
 
 #[cfg(target_os = "windows")]
 #[tauri::command]
+pub fn get_desktop_widget_todo_config(app: AppHandle) -> Result<crate::services::widget::WidgetTodoConfig, String> {
+    crate::services::widget::todo_config(&app)
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub fn set_desktop_widget_todo_config(
+    app: AppHandle,
+    config: crate::services::widget::WidgetTodoConfig,
+) -> Result<crate::services::widget::WidgetTodoConfig, String> {
+    crate::services::widget::set_todo_config(&app, config)
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub fn list_desktop_widget_monitors(
+    app: AppHandle,
+) -> Result<Vec<crate::services::widget::WidgetMonitorInfo>, String> {
+    crate::services::widget::list_monitors(&app)
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub async fn snap_desktop_widget_corner(
+    app: AppHandle,
+    corner: String,
+    monitor_index: Option<usize>,
+) -> Result<(), String> {
+    crate::services::widget::snap_to_corner(&app, &corner, monitor_index)
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
 pub fn get_desktop_widget_click_through(app: AppHandle) -> Result<bool, String> {
     crate::services::widget::click_through(&app)
 }
@@ -642,9 +792,39 @@ pub fn open_main_window(app: AppHandle) -> Result<(), String> {
 }
 
 #[cfg(target_os = "android")]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AndroidWidgetConfig {
+    pub mode: String,
+    pub auto_days: i64,
+    pub pinned_ids: Vec<String>,
+    pub sync_content: bool,
+    pub compact: bool,
+}
+
+#[cfg(target_os = "android")]
+impl Default for AndroidWidgetConfig {
+    fn default() -> Self {
+        Self {
+            mode: "hybrid".to_string(),
+            auto_days: 7,
+            pinned_ids: Vec::new(),
+            sync_content: true,
+            compact: false,
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
 #[tauri::command]
 pub fn take_android_widget_destination() -> Result<Option<i64>, String> {
     crate::services::android_widget::take_destination()
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub fn take_android_widget_page() -> Result<Option<String>, String> {
+    crate::services::android_widget::take_page_destination()
 }
 
 #[cfg(target_os = "android")]
@@ -665,15 +845,83 @@ pub fn write_android_widget_snapshot(app: AppHandle, snapshot: Value) -> Result<
         let _ = std::fs::remove_file(&temporary);
         return Err(format!("Cannot publish widget snapshot: {error}"));
     }
+    let _ = crate::services::android_widget::refresh_widgets();
     Ok(())
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub fn get_android_widget_config(db: State<'_, Database>) -> Result<AndroidWidgetConfig, String> {
+    match db.get_setting("android_widget_config")? {
+        Some(raw) => Ok(serde_json::from_str(&raw).unwrap_or_default()),
+        None => Ok(AndroidWidgetConfig::default()),
+    }
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub fn set_android_widget_config(
+    app: AppHandle,
+    db: State<'_, Database>,
+    mut config: AndroidWidgetConfig,
+) -> Result<AndroidWidgetConfig, String> {
+    if !matches!(config.mode.as_str(), "auto" | "manual" | "hybrid") {
+        config.mode = "hybrid".to_string();
+    }
+    config.auto_days = config.auto_days.clamp(1, 60);
+    let serialized = serde_json::to_string(&config)
+        .map_err(|error| format!("Cannot encode widget config: {error}"))?;
+    db.set_setting("android_widget_config", &serialized)?;
+    let _ = app.emit("android-widget-config-updated", &config);
+    Ok(config)
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub fn android_widget_status() -> Result<Value, String> {
+    let (count, can_pin) = crate::services::android_widget::widget_status()?;
+    Ok(serde_json::json!({ "count": count, "canPin": can_pin }))
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub fn request_pin_android_widget() -> Result<bool, String> {
+    crate::services::android_widget::request_pin_widget()
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub fn get_android_dynamic_palette() -> Result<Option<Value>, String> {
+    match crate::services::android_widget::read_dynamic_palette()? {
+        Some(raw) => serde_json::from_str(&raw)
+            .map(Some)
+            .map_err(|error| format!("Invalid Android dynamic palette: {error}")),
+        None => Ok(None),
+    }
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub fn set_android_system_bars(surface_hex: String, is_dark: bool) -> Result<(), String> {
+    let trimmed = surface_hex.trim();
+    if trimmed.len() != 7
+        || !trimmed.starts_with('#')
+        || !trimmed[1..].chars().all(|c| c.is_ascii_hexdigit())
+    {
+        return Err("Invalid surface color hex".to_string());
+    }
+    crate::services::android_widget::set_system_bars(trimmed, is_dark)
 }
 
 #[tauri::command]
 pub fn import_sis_courses(
+    app: AppHandle,
     db: State<'_, Database>,
     input: ImportSisInput,
 ) -> Result<ImportSummary, String> {
-    db.import_sis_courses(&input.semester_id, &input.courses)
+    let summary = db.import_sis_courses(&input.semester_id, &input.courses)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(summary)
 }
 
 #[tauri::command]
@@ -686,40 +934,58 @@ pub fn list_events(
 
 #[tauri::command]
 pub fn create_event(
+    app: AppHandle,
     db: State<'_, Database>,
     input: CreateEventInput,
 ) -> Result<CalendarEvent, String> {
-    db.create_event(input)
+    let created = db.create_event(input)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(created)
 }
 
 #[tauri::command]
 pub fn update_event(
+    app: AppHandle,
     db: State<'_, Database>,
     input: UpdateEventInput,
 ) -> Result<CalendarEvent, String> {
-    db.update_event(input)
+    let updated = db.update_event(input)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(updated)
 }
 
 #[tauri::command]
 pub fn set_event_completed(
+    app: AppHandle,
     db: State<'_, Database>,
     event_id: String,
     completed: bool,
 ) -> Result<(), String> {
-    db.set_event_completed(&event_id, completed)
+    db.set_event_completed(&event_id, completed)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(())
 }
 
 #[tauri::command]
-pub fn delete_event(db: State<'_, Database>, event_id: String) -> Result<(), String> {
-    db.delete_event(&event_id)
+pub fn delete_event(
+    app: AppHandle,
+    db: State<'_, Database>,
+    event_id: String,
+) -> Result<(), String> {
+    db.delete_event(&event_id)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(())
 }
 
 #[tauri::command]
 pub fn import_canvas_ics(
+    app: AppHandle,
     db: State<'_, Database>,
     text: String,
 ) -> Result<CanvasImportSummary, String> {
-    db.import_canvas_ics(&text)
+    let summary = db.import_canvas_ics(&text)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(summary)
 }
 
 #[tauri::command]
@@ -737,30 +1003,86 @@ pub fn list_canvas_deadlines(
 
 #[tauri::command]
 pub fn set_canvas_deadline_times(
+    app: AppHandle,
     db: State<'_, Database>,
     deadline_id: String,
     due_override_at: Option<String>,
     planned_at: Option<String>,
 ) -> Result<(), String> {
-    db.set_canvas_deadline_times(&deadline_id, due_override_at, planned_at)
+    db.set_canvas_deadline_times(&deadline_id, due_override_at, planned_at)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(())
 }
 
 #[tauri::command]
 pub fn set_canvas_submission(
+    app: AppHandle,
     db: State<'_, Database>,
     deadline_id: String,
     submitted: bool,
 ) -> Result<(), String> {
-    db.set_canvas_submission(&deadline_id, submitted)
+    db.set_canvas_submission(&deadline_id, submitted)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(())
 }
 
-#[cfg(target_os = "windows")]
+#[tauri::command]
+pub fn create_todo_item(
+    app: AppHandle,
+    db: State<'_, Database>,
+    input: crate::models::CreateTodoInput,
+) -> Result<CanvasDeadline, String> {
+    let created = db.create_todo_item(input)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(created)
+}
+
+#[tauri::command]
+pub fn set_todo_removed(
+    app: AppHandle,
+    db: State<'_, Database>,
+    deadline_id: String,
+    removed: bool,
+) -> Result<(), String> {
+    db.set_todo_removed(&deadline_id, removed)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_todo_permanently(
+    app: AppHandle,
+    db: State<'_, Database>,
+    deadline_id: String,
+) -> Result<(), String> {
+    db.delete_todo_permanently(&deadline_id)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_canvas_auto_complete(db: State<'_, Database>) -> Result<bool, String> {
+    db.get_canvas_auto_complete()
+}
+
+#[tauri::command]
+pub fn set_canvas_auto_complete(
+    app: AppHandle,
+    db: State<'_, Database>,
+    enabled: bool,
+) -> Result<usize, String> {
+    let count = db.set_canvas_auto_complete(enabled)?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(count)
+}
+
+#[cfg(any(target_os = "windows", target_os = "android"))]
 #[tauri::command]
 pub fn get_canvas_feed_status(db: State<'_, Database>) -> Result<CanvasFeedStatus, String> {
     canvas_feed::status(&db)
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "android"))]
 #[tauri::command]
 pub fn save_canvas_feed_url(
     db: State<'_, Database>,
@@ -769,13 +1091,13 @@ pub fn save_canvas_feed_url(
     canvas_feed::save_url(&db, &url)
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "android"))]
 #[tauri::command]
 pub fn clear_canvas_feed_url(db: State<'_, Database>) -> Result<CanvasFeedStatus, String> {
     canvas_feed::clear_url(&db)
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "android"))]
 #[tauri::command]
 pub fn set_canvas_feed_refresh_minutes(
     db: State<'_, Database>,
@@ -784,10 +1106,84 @@ pub fn set_canvas_feed_refresh_minutes(
     canvas_feed::set_refresh_minutes(&db, minutes)
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "android"))]
 #[tauri::command]
-pub async fn sync_canvas_feed(
+pub async fn sync_canvas_feed(app: AppHandle) -> Result<CanvasFeedSyncResult, String> {
+    let result = canvas_feed::sync(&app).await?;
+    let _ = app.emit("workspace-data-updated", ());
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn get_reminder_settings(
     db: State<'_, Database>,
-) -> Result<CanvasFeedSyncResult, String> {
-    canvas_feed::sync(db.inner()).await
+) -> Result<crate::services::notifications::ReminderSettings, String> {
+    crate::services::notifications::get_settings(&db)
+}
+
+#[tauri::command]
+pub fn set_reminder_settings(
+    app: AppHandle,
+    db: State<'_, Database>,
+    settings: crate::services::notifications::ReminderSettings,
+) -> Result<crate::services::notifications::ReminderSettings, String> {
+    crate::services::notifications::set_settings(&app, &db, settings)
+}
+
+#[tauri::command]
+pub fn sync_reminder_schedule(
+    app: AppHandle,
+    db: State<'_, Database>,
+    events: Vec<crate::services::notifications::ReminderEvent>,
+    language: Option<String>,
+) -> Result<(), String> {
+    crate::services::notifications::sync_schedule(
+        &app,
+        &db,
+        events,
+        language.unwrap_or_else(|| "zh".to_string()),
+    )
+}
+
+#[tauri::command]
+pub fn send_test_notification(language: Option<String>) -> Result<bool, String> {
+    crate::services::notifications::send_test_notification(
+        language.as_deref().unwrap_or("zh"),
+    )
+}
+
+#[tauri::command]
+pub fn notification_permission_status() -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::services::android_widget::has_notification_permission()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+pub async fn request_notification_permission() -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    {
+        tauri::async_runtime::spawn_blocking(
+            crate::services::android_widget::request_notification_permission,
+        )
+        .await
+        .map_err(|error| format!("Notification permission request failed: {error}"))?
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(true)
+    }
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn scan_lan_pairing_qr() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(crate::services::android_widget::scan_qr_code)
+        .await
+        .map_err(|error| format!("QR scan task failed: {error}"))?
 }

@@ -2,6 +2,7 @@
 *::before,
 *::after {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
@@ -11,7 +12,7 @@ body,
 }
 
 html {
-  background: var(--surface);
+  background: var(--surface-container-low);
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -20,13 +21,23 @@ html {
 body {
   margin: 0;
   min-width: 320px;
-  /* M3E containment by tone: the page is a surface, not a coloured glow. */
-  background: var(--surface);
+  /* M3E containment by tone: the page uses the same tonal surface as the title bar. */
+  background: var(--surface-container-low);
   color: var(--on-surface);
   font-family: var(--font-sans);
   font-size: 15px;
   line-height: 1.5;
   overflow-x: hidden;
+}
+
+.widget-html,
+.widget-body {
+  overflow: hidden;
+  background: transparent !important;
+}
+
+.widget-body #root {
+  min-height: 0;
 }
 
 button,
@@ -40,6 +51,16 @@ textarea {
 button {
   border: 0;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+a,
+[role="button"],
+[role="tab"],
+[role="radio"] {
+  touch-action: manipulation;
 }
 
 a {
@@ -66,9 +87,23 @@ ul {
   color: var(--on-primary-container);
 }
 
+:focus:not(:focus-visible) {
+  outline: 0;
+}
+
 :focus-visible {
   outline: 3px solid var(--primary);
   outline-offset: 3px;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  button:focus,
+  button:focus-visible,
+  [role="button"]:focus,
+  [role="tab"]:focus,
+  [role="radio"]:focus {
+    outline: 0;
+  }
 }
 
 ::-webkit-scrollbar {

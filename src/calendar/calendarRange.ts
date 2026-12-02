@@ -7,6 +7,8 @@ export interface CalendarRange {
 
 const START_KEY = "cp.calendar.startHour";
 const END_KEY = "cp.calendar.endHour";
+const VERSION_KEY = "cp.calendar.rangeVersion";
+const RANGE_VERSION = "1";
 const EVENT = "courseplanner:calendar-range";
 
 export const DEFAULT_CALENDAR_RANGE: CalendarRange = { startHour: 8, endHour: 20 };
@@ -24,6 +26,9 @@ function storedNumber(key: string): number | null {
 
 function readRange(): CalendarRange {
   if (typeof window === "undefined") return DEFAULT_CALENDAR_RANGE;
+  if (window.localStorage.getItem(VERSION_KEY) !== RANGE_VERSION) {
+    return DEFAULT_CALENDAR_RANGE;
+  }
   const start = storedNumber(START_KEY);
   const end = storedNumber(END_KEY);
   const startHour = start === null ? DEFAULT_CALENDAR_RANGE.startHour : clamp(Math.round(start), 0, 23);
@@ -54,6 +59,7 @@ export function useCalendarRange(): [CalendarRange, (next: CalendarRange) => voi
     const safe = startHour < endHour ? { startHour, endHour } : DEFAULT_CALENDAR_RANGE;
     window.localStorage.setItem(START_KEY, String(safe.startHour));
     window.localStorage.setItem(END_KEY, String(safe.endHour));
+    window.localStorage.setItem(VERSION_KEY, RANGE_VERSION);
     window.dispatchEvent(new Event(EVENT));
     setRange(safe);
   }, []);
